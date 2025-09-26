@@ -1,0 +1,268 @@
+{% load static %}
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multi-Industry Data Scraper</title>
+    <link rel="stylesheet" href="{% static 'css/style.css' %}">
+</head>
+<body>
+    <div class="container">
+        <header class="header">
+            <h1 class="header-title">Multi-Industry Data Scraper</h1>
+            <p class="header-subtitle">A versatile web scraper that collects data like names, addresses, contacts, rating, website link, and directions</p>
+        </header>
+
+        <form id="scraper-form" class="scraper-form" method="post">
+            {% csrf_token %}
+            <div class="form-group">
+                <label for="{{ form.main_category.id_for_label }}">Main Category</label>
+                {{ form.main_category }}
+            </div>
+
+            <div class="form-group" id="subcategory-group">
+                <label for="{{ form.subcategory.id_for_label }}">Subcategory</label>
+                {{ form.subcategory }}
+            </div>
+
+            <div class="form-group" id="custom-term-group">
+                <label for="{{ form.custom_term.id_for_label }}">Custom Search Term (e.g., 'hospital', 'restaurant')</label>
+                {{ form.custom_term }}
+            </div>
+
+            <div class="form-group">
+                <label for="{{ form.location.id_for_label }}">Location (e.g., 'Chennai Tamil Nadu')</label>
+                {{ form.location }}
+            </div>
+
+            <div class="checkbox-group">
+                {{ form.near_me }} <label for="{{ form.near_me.id_for_label }}">Near Me (use approximate current location)</label>
+            </div>
+
+            <div class="form-group">
+                <label for="{{ form.max_results.id_for_label }}">Max Results</label>
+                {{ form.max_results }}
+            </div>
+
+            <button type="submit" class="btn-primary" id="start-scraping">Start Scraping</button>
+        </form>
+
+        <div id="loading" class="loading" style="display: none;">
+            <div class="loading-content">
+                <div class="spinner"></div>
+                <p class="loading-text">Scraping in progress - <span id="progress-text">0%</span></p>
+                <div class="progress-container">
+                    <svg class="progress-ring" width="80" height="80">
+                        <circle class="progress-ring__circle" stroke="#4b6cb7" stroke-width="6" fill="transparent" r="34" cx="40" cy="40"/>
+                    </svg>
+                    <span class="progress-text" id="progress-percent">0%</span>
+                </div>
+                <button id="stop-scraping" class="btn-secondary">Stop Scraping</button>
+            </div>
+        </div>
+
+        <section id="results-section" class="section" style="display: none;">
+            <h2 class="section-title">Scraping Results</h2>
+            <div class="table-container">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Address</th>
+                            <th>Phone</th>
+                            <th>Rating</th>
+                            <th>Website</th>
+                            <th>Action</th>
+                            <th>Directions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="results-table-body">
+                        
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="download-section" class="section" style="display: none;">
+            <h2 class="section-title">Download Results</h2>
+            <div id="csv-links" class="download-links">
+                
+            </div>
+        </section>
+
+        <footer class="footer">
+            <p>© 2025 Multi-Industry Data Scraper. Developed by A.Aravind & Harikumar. All rights reserved.</p>
+        </footer>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const form = document.getElementById('scraper-form');
+            const mainCategory = document.getElementById('id_main_category');
+            const subcategoryGroup = document.getElementById('subcategory-group');
+            const customTermGroup = document.getElementById('custom-term-group');
+            const loading = document.getElementById('loading');
+            const startScraping = document.getElementById('start-scraping');
+            const stopScraping = document.getElementById('stop-scraping');
+            const resultsSection = document.getElementById('results-section');
+            const downloadSection = document.getElementById('download-section');
+            const resultsTableBody = document.getElementById('results-table-body');
+            const csvLinks = document.getElementById('csv-links');
+            const progressText = document.getElementById('progress-text');
+            const progressPercent = document.getElementById('progress-percent');
+            const progressCircle = document.querySelector('.progress-ring__circle');
+            
+            
+            const radius = progressCircle.r.baseVal.value;
+            const circumference = 2 * Math.PI * radius;
+
+            
+            progressCircle.style.strokeDasharray = `${circumference} ${circumference}`;
+            progressCircle.style.strokeDashoffset = circumference;
+
+            function setProgress(percent) {
+                const offset = circumference - (percent / 100) * circumference;
+                progressCircle.style.strokeDashoffset = offset;
+                progressText.textContent = `${percent}%`;
+                progressPercent.textContent = `${percent}%`;
+            }
+
+            function updateSubcategory() {
+                const selectedCategory = mainCategory.value;
+                fetch('/update-subcategory-options/', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                        'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value
+                    },
+                    body: `main_category=${selectedCategory}`
+                })
+                .then(response => response.json())
+                .then(data => {
+                    const subcategorySelect = document.getElementById('id_subcategory');
+                    subcategorySelect.innerHTML = '<option value="">Select Subcategory</option>';
+                    if (data.choices.length > 0) {
+                        data.choices.forEach(choice => {
+                            const option = document.createElement('option');
+                            option.value = choice[0];
+                            option.textContent = choice[1];
+                            subcategorySelect.appendChild(option);
+                        });
+                        subcategoryGroup.style.display = 'block';
+                    } else {
+                        subcategoryGroup.style.display = 'none';
+                    }
+                    if (selectedCategory === 'custom') {
+                        customTermGroup.style.display = 'block';
+                    } else {
+                        customTermGroup.style.display = 'none';
+                    }
+                })
+                .catch(error => console.error('Error updating subcategory:', error));
+            }
+
+            mainCategory.addEventListener('change', updateSubcategory);
+            updateSubcategory();
+
+            let progressInterval;
+            let isScrapingActive = false;
+
+            form.addEventListener('submit', function(e) {
+                e.preventDefault();
+                isScrapingActive = true;
+                startScraping.disabled = true;
+                stopScraping.disabled = false;
+                loading.style.display = 'flex';
+                setProgress(0);
+                resultsSection.style.display = 'none';
+                downloadSection.style.display = 'none';
+                resultsTableBody.innerHTML = '';
+                csvLinks.innerHTML = '';
+
+                let progress = 0;
+                progressInterval = setInterval(() => {
+                    if (progress < 90 && isScrapingActive) {
+                        progress += Math.random() * 15; 
+                        if (progress > 90) progress = 90;
+                        setProgress(Math.floor(progress));
+                    }
+                }, 800);
+
+                const formData = new FormData(form);
+                const data = {};
+                formData.forEach((value, key) => { data[key] = value; });
+
+                fetch('/', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value
+                    },
+                    body: JSON.stringify(data)
+                })
+                .then(response => response.json())
+                .then(data => {
+                    clearInterval(progressInterval);
+                    isScrapingActive = false;
+                    loading.style.display = 'none';
+                    startScraping.disabled = false;
+                    stopScraping.disabled = true;
+                    
+                    if (data.success) {
+                        setProgress(100);
+                        resultsSection.style.display = 'block';
+                        data.results.forEach(result => {
+                            const row = document.createElement('tr');
+                            row.innerHTML = `
+                                <td>${result.name || ''}</td>
+                                <td>${result.address || ''}</td>
+                                <td>${result.phone || ''}</td>
+                                <td>${result.rating || ''}</td>
+                                <td>${result.website ? `<a href="${result.website}" target="_blank">${result.website}</a>` : ''}</td>
+                                <td><button class="visit-btn" onclick="window.open('${result.website || '#'}', '_blank')" ${result.website ? '' : 'disabled'}>Visit Website</button></td>
+                                <td><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(result.name + ' ' + result.address)}" target="_blank" class="directions-btn">Get Directions</a></td>
+                            `;
+                            resultsTableBody.appendChild(row);
+                        });
+
+                        if (data.csv_files && data.csv_files.length > 0) {
+                            downloadSection.style.display = 'block';
+                            data.csv_files.forEach(file => {
+                                const link = document.createElement('a');
+                                link.href = file;
+                                link.className = 'download-btn';
+                                link.textContent = `Download ${file.split('/').pop()}`;
+                                csvLinks.appendChild(link);
+                            });
+                        }
+                    } else {
+                        setProgress(0);
+                        alert(data.message || 'Scraping failed. Please try again.');
+                    }
+                })
+                .catch(error => {
+                    clearInterval(progressInterval);
+                    isScrapingActive = false;
+                    loading.style.display = 'none';
+                    startScraping.disabled = false;
+                    stopScraping.disabled = true;
+                    setProgress(0);
+                    alert('Error: ' + error.message);
+                });
+            });
+
+            stopScraping.addEventListener('click', function() {
+                isScrapingActive = false;
+                clearInterval(progressInterval);
+                loading.style.display = 'none';
+                startScraping.disabled = false;
+                stopScraping.disabled = true;
+                setProgress(0);
+                alert('Scraping stopped by user');
+            });
+        });
+    </script>
+</body>
+</html>
